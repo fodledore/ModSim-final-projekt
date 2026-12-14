@@ -7,22 +7,23 @@ class Actor:
     #How will herbivores get food? Place actors that are stationary and act as plants?
     #How will actors multiply? Chance of producing offspring if two are adjacent and have enough food?
     def __init__(self, 
-                 name,
+                 name="NoName",
                  speed = 1,  
-                 eats = [], 
-                 consume = 0, 
-                 foodmax = 0, 
-                 food0 = 0, 
+                 prey = [], 
+                 consumes = 0,  
+                 birth_food = 0, 
                  value = 0, 
+                 value_coefficient = 1,
                  child_cost = 0):
+        
         self.speed = int(speed) #int containing number of grid spaces that is traversed each tick
-        self.eats = eats #list containing names of actors that are food
+        self.prey = prey #list containing names of actors that are food
         self.name = str(name) #String containing the name of the actor
 
         #Survival parameters
-        self.food = food0 #amount of food stored
-        self.foodmax = foodmax #maximum amount of food able to be stored
-        self.consume = consume #food consumed each tick
-        self.nutrition = value #how much food is given to an actor that eats this actor
-        self.alive = True #True if alive, False if dead
+        self.birth_food = birth_food #amount of food stored in newborn actor
+        # self.foodmax = foodmax #maximum amount of food able to be stored
+        self.consumes = consumes #food consumed each tick
+        self.value = value #how much food is given to an actor that eats this actor
+        self.value_coefficient = value_coefficient
         self.child_cost = child_cost #amount of food needed to make child
