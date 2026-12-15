@@ -8,16 +8,16 @@ class Actor:
     #How will actors multiply? Chance of producing offspring if two are adjacent and have enough food?
     def __init__(self, 
                  name="NoName",
-                 speed = 1,  
+                 moves = True,  
                  prey = [], 
                  consumes = 0,  
-                 birth_food = 0, 
+                 birth_food = 1, 
                  value = 0, 
                  value_coefficient = 1,
                  child_cost = 0):
         
-        self.speed = int(speed) #int containing number of grid spaces that is traversed each tick
-        self.prey = prey #list containing names of actors that are food
+        self.moves = moves #bool containing whether this actor moves or not
+        self.prey = prey #list containing indexes of actors that are food, NEVER contains 0
         self.name = str(name) #String containing the name of the actor
 
         #Survival parameters

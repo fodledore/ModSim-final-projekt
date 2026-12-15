@@ -9,7 +9,9 @@ class Grid:
     Rules, checked in the order they are written.
     1. 
     """
-    def __init__(self, n, actors, nactor, probs, nsteps, random = False):
+    def __init__(self, actors, nactor, probs, 
+                 n = 10, nsteps = 100, random = False):
+        
         ### REMEMBER: All collections of things are numpy arrays!
 
         #TODO: clean this up, add 0 in the beginning automatically?
@@ -21,6 +23,7 @@ class Grid:
         
         self.nsteps = nsteps #number of timesteps
         self.n = n #sidelength of quadratic grid
+
         self.c = []
         for i in range(0, len(self.actors)):
             self.c.append(i)
@@ -42,6 +45,15 @@ class Grid:
         ### INITIALIZING GRID ###
         if random:
             self.initialize_random()
+### SORTING AND ARRANGING ###
+#Arrange actors, nactors, probs following the right conventions, if that is not already the case
+
+
+### TIMESTEPPING ###
+    def timestep(self):
+        self.movement()
+        self.consume_food()
+        self.check_rules()
 
 ### PLACEMENT FUNCTIONS ###
     #Contain in class?
@@ -77,6 +89,12 @@ class Grid:
         self.foods[y, x] = -1
         self.indexes[y, x] = 0
 
+    def check_hunt(self):
+        """Start from the bottom and then go up, lower indexes hunt first"""
+        for i in range(1, self.n):
+            if len(self.actors[i].prey) > 0: #predator
+                
+
 ### PERFORM ACTIONS ###
     def movement(self):
         #TODO:add randomness?, both in which unoccupied cells get checked first, and also in what direction
@@ -85,42 +103,45 @@ class Grid:
         lower indexes get higher priority, they are faster. Are usually prey."""
         y, x = np.where(self.indexes == 0) #Find all unoccupied cells
         #check surroundings
-        for x0 in x:
-            for y0 in y:
-                self.check_movement(x0, y0)
-    
-    def check_movement(self, x0, y0):
-        """Check if an unoccupied cell has a nearby actor, """
+        for i in range(0, len(y)): #TODO: make this with vectors?
+            (y0, x0) = (y[i], x[i])
+            self.check_movement_order(x0, y0)
+
+    def check_movement_order(self, x0, y0):
+        surroundings = self.create_surroundings(x0, y0)
         move = False
-        for x in [x0 - 1, x0 + 1]:
-            for y in [y0 - 1, y0 + 1]:
-                try: #add code to account for if we are at border
-                    index = self.indexes[y, x]
-                    if index > 0: #TODO:make this nicer
-                        lowest_index = index
-                        (xmove, ymove) = (x, y)
-                        move = True
-                        if lowest_index < lowest_index:
-                            (xmove, ymove) = (x, y)
-                            move = True
-                except IndexError:
-                    pass
-        if move: #Switch places with unoccupied cell and occupied cell:
+        for i in range(1, len(self.actors)):
+            if move is False and self.actors[i].moves is True: #check whether the actor is allowed to move
+                #Pick out coordinates of lowest nearby indexes
+                y, x = np.where(surroundings == i)
+                if len(y) > 0 and len(x) > 0:
+                    move = True
+        #Pick a coordinate at random that will switch with (x0, y0):
+        if move:
+            m = len(y)
+            r = rng.randint(0, m)
+            xmove = x[r] 
+            ymove = y[r]
             self.switch(x0, y0, xmove, ymove)
 
-    def check_movement_improved(self, x0, y0):
-        try:
-            surroundings = self.indexes[y0 - 1, y0 + 2, x0 - 1, y0 + 2]
-            for i in range(1, len(self.actors)):
-                np.where(surroundings == i)
-        except IndexError:
+    def create_surroundings(self, x0, y0):
+        """Create a matrix displaying the surrounding indexes of (x0, y0)
+        make changes regarding hunting and movement in this one.
+        Note: if we are not at border, we get a 3 by 3 matrix, but at border we may get 2 by 2, or 2 by 3 or 3 by 2"""
+        #make sure we are not going out of bounds
+        x_left = max(0, x0 - 1)
+        x_right = min(x0 + 1, self.n)
 
+        y_up= max(0, y0-1)
+        y_down = min(y0 + 1, self.n)
+        surroundings = self.indexes[y_up:y_down+1, x_left:x_right+1]
 
+        return surroundings
     
     def switch(self, x0, y0, xmove, ymove):
         """Unoccupied cell in (x0, y0) switches places with actor in (xmove, ymove)"""
-        index = self.indexes[ymove, xmove]
-        food = self.foods[ymove, xmove]
+        index = self.indexes[ymove, xmove].copy()
+        food = self.foods[ymove, xmove].copy()
         #actor moves
         self.indexes[y0, x0] = index
         self.foods[y0, x0] = food
