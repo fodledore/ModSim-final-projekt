@@ -1,6 +1,7 @@
 import numpy as np
 import numpy.random as rng
 import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
 from matplotlib.patches import Patch
 from matplotlib.colors import ListedColormap, BoundaryNorm
 
@@ -13,16 +14,20 @@ class Grid:
                  n = 10, nsteps = 100, random = False):
         
         ### REMEMBER: All collections of things are numpy arrays!
-
+        self.n = n #sidelength of quadratic grid
         #TODO: clean this up, add 0 in the beginning automatically?
-        self.indexes = np.zeros((n, n)) #Matrix containg index of self.actors in each entry.
-        self.foods = -1 * np.ones((n, n)) #Matrix containing the amount of food stored that each actor has in each entry, -1 means unoccupied
+        self.indexes = np.zeros((self.n, self.n)) #Matrix containg index of self.actors in each entry.
+        self.new_indexes = np.zeros((self.n, self.n))
+
+        self.foods = -1 * np.ones((self.n, self.n)) #Matrix containing the amount of food stored that each actor has in each entry, -1 means unoccupied
+        self.new_foods = -1 * np.ones((self.n, self.n))
+
+        self.moved = np.zeros((self.n, self.n), dtype=bool) #Matrix containing True in a cell if the actor in that cell has moved, False if not
 
         self.actors = actors #array containg actors of type Actor(), first actor is always 0, empty space
         self.nactor = nactor #array containing the number of each actor, first value is always the number of empty spaces
-        
         self.nsteps = nsteps #number of timesteps
-        self.n = n #sidelength of quadratic grid
+        
 
         self.c = []
         for i in range(0, len(self.actors)):
@@ -34,26 +39,57 @@ class Grid:
         self.max_consumes = 0
         for i in range(1, len(self.actors)):
             self.max_consumes = max(self.max_consumes, self.actors[i].consumes)
-
-        #matrix containing all the actors, one entry is one coordinate
-        #parameters for rules concerning:
-        #movement
-        #hunting
-        #birth
-        #start with actors in all squares?, or some empty?
+        #Storing of states
+        self.time = 0
+        self.indexes_states = []
+        self.foods_states = []
+        self.times = []
 
         ### INITIALIZING GRID ###
         if random:
             self.initialize_random()
+        self.fig, ax = plt.subplots()
+        self.im = self.draw_start()
+        self.indexes_states.append(self.indexes)
+        self.foods_states.append(self.foods)
+        self.times.append(self.time)
+
 ### SORTING AND ARRANGING ###
 #Arrange actors, nactors, probs following the right conventions, if that is not already the case
+### RUNNING###
 
+    def run(self):
+        """Run the simulation and store the states."""
+        for i in range(0, self.nsteps):
+            print(self.time)
+            self.timestep()
+
+    def run_animate(self):
+        """Run the simulation and animate every timestep"""
+        self.animation = FuncAnimation(fig=self.fig, 
+                                       func=self.update, 
+                                       interval = 100, 
+                                       frames = 200)
+        plt.show()
+
+    def update(self, frame):
+        self.timestep()
+        self.im.set_data(self.indexes)
+        print(self.time)
+        return self.im,
 
 ### TIMESTEPPING ###
     def timestep(self):
+        """Make one step in time"""
         self.movement()
         self.consume_food()
-        self.check_rules()
+        self.check_alive()
+        #self.check_rules()
+        #store states
+        self.time += 1
+        self.indexes_states.append(self.indexes)
+        self.foods_states.append(self.foods)
+        self.times.append(self.time)
 
 ### PLACEMENT FUNCTIONS ###
     #Contain in class?
@@ -68,12 +104,14 @@ class Grid:
                 self.c,
                 size=(self.n, self.n),
                 p=self.probs)
+        self.new_indexes = self.indexes.copy()
         #TODO: do woth nonzero instead
         for x in range(0, self.n):
             for y in range(0, self.n):
                 if self.indexes[y, x] > 0:
                     actor = self.actors[self.indexes[y, x]]
                     self.foods[y, x] = actor.birth_food
+        self.new_foods = self.foods.copy()
 
     def initialize_packs(self):
         """Place all the actors in packs, iterate through the matrix, place first all actors of one type, then so on"""
@@ -89,65 +127,149 @@ class Grid:
         self.foods[y, x] = -1
         self.indexes[y, x] = 0
 
-    def check_hunt(self):
-        """Start from the bottom and then go up, lower indexes hunt first"""
-        for i in range(1, self.n):
+    def hunt_all(self):
+        #TODO: add randomness in selecting of indexes?
+        """All actors hunt, lower indexes hunt first"""
+        for i in range(1, len(self.actors)):
             if len(self.actors[i].prey) > 0: #predator
-                
+                y, x = np.where(self.indexes == i) #find predators
+                predator = self.actors[i]
+                hunt = False
+                for j in range(0, len(y)):
+                    (xpred, ypred) = (x[j], y[j])
+                    surroundings = self.create_surroundings(xpred, ypred)
+                    for prey_index in predator.prey:
+                        if hunt is False:
+                            y, x = np.where(surroundings == prey_index)
+                            if len(y) > 0:
+                                hunt = True #not needed
+                                y_vecprey = y.copy()
+                                x_vecprey = x.copy()
+                    if hunt:
+                        r = rng.randint(0, len(y_vecprey))
+                        (xprey, yprey) = (x_vecprey[r], y_vecprey[r])
+                        self.eat(xpred, ypred, xprey, yprey)
+
+    def eat(self, xpred, ypred, xprey, yprey): 
+        """predator at (xpred, ypred) eats prey at (xprey, yprey)."""
+        index_prey = self.indexes[yprey, xprey]
+        food_prey = self.foods[yprey, xprey]
+        prey = self.actors[index_prey]
+        #give food to predator
+        self.foods[ypred, xpred] = prey.value + food_prey * prey.value_coefficient
+        #remove prey
+        self.indexes[yprey, xprey] = 0
+        self.foods[yprey, xprey] = -1
 
 ### PERFORM ACTIONS ###
     def movement(self):
-        #TODO:add randomness?, both in which unoccupied cells get checked first, and also in what direction
         #each actor moves
         """Every actor moves, if possible, to an adjacent unoccupied cell, 
         lower indexes get higher priority, they are faster. Are usually prey."""
         y, x = np.where(self.indexes == 0) #Find all unoccupied cells
+        #scramble
+        random_indeces = np.random.permutation((len(y)))
+        y = y[random_indeces]
+        x = x[random_indeces]
         #check surroundings
         for i in range(0, len(y)): #TODO: make this with vectors?
             (y0, x0) = (y[i], x[i])
-            self.check_movement_order(x0, y0)
+            #Check that coordinate is still unoccupied
+            if self.indexes[y0, x0] == 0: 
+                self.check_movement_inorder(x0, y0)
+        #reset movement checks
+        self.moved = np.zeros((self.n, self.n), dtype=bool)
 
-    def check_movement_order(self, x0, y0):
-        surroundings = self.create_surroundings(x0, y0)
+    def check_movement_inorder(self, x0, y0):
+        indexes_surroundings = self.create_surroundings(x0, y0, self.indexes)
+        moved_surroundings = self.create_surroundings(x0, y0, self.moved)
+        foods_surroundings = self.create_surroundings(x0, y0, self.foods)
+        (xmiddle, ymiddle) = self.middle_index(surroundings=indexes_surroundings, x0=x0, y0=y0)
+        print((xmiddle, ymiddle))
+        print(np.shape(foods_surroundings))
         move = False
         for i in range(1, len(self.actors)):
             if move is False and self.actors[i].moves is True: #check whether the actor is allowed to move
                 #Pick out coordinates of lowest nearby indexes
-                y, x = np.where(surroundings == i)
-                if len(y) > 0 and len(x) > 0:
-                    move = True
+                y, x = np.where(indexes_surroundings == i)
+                if len(y) > 0:
+                    ystill, xstill = self.not_moved(x, y, moved_surroundings)
+                    if len(ystill) > 0:
+                        move = True
         #Pick a coordinate at random that will switch with (x0, y0):
-        if move:
-            m = len(y)
+        if move: #TODO: find out why this index is zero
+            m = len(ystill)
             r = rng.randint(0, m)
-            xmove = x[r] 
-            ymove = y[r]
-            self.switch(x0, y0, xmove, ymove)
+            xmove = xstill[r] 
+            ymove = ystill[r]
+            self.switch(xmiddle, ymiddle, xmove, ymove, indexes_surroundings, foods_surroundings, x0, y0)
 
-    def create_surroundings(self, x0, y0):
-        """Create a matrix displaying the surrounding indexes of (x0, y0)
-        make changes regarding hunting and movement in this one.
+    def create_surroundings(self, x0, y0, matrix):
+        """Create a matrix displaying the surroundings of (x0, y0) in matrix.
         Note: if we are not at border, we get a 3 by 3 matrix, but at border we may get 2 by 2, or 2 by 3 or 3 by 2"""
         #make sure we are not going out of bounds
         x_left = max(0, x0 - 1)
-        x_right = min(x0 + 1, self.n)
+        x_right = min(x0 + 1, self.n - 1)
 
-        y_up= max(0, y0-1)
-        y_down = min(y0 + 1, self.n)
-        surroundings = self.indexes[y_up:y_down+1, x_left:x_right+1]
-
+        y_up = max(0, y0 - 1)
+        y_down = min(y0 + 1, self.n - 1)
+        surroundings = matrix[y_up:y_down+1, x_left:x_right+1]
         return surroundings
-    
-    def switch(self, x0, y0, xmove, ymove):
+
+    def middle_index(self, surroundings, x0, y0):
+        """Returns the index in surrounding representing 0 index"""
+        shape  = np.shape(surroundings)
+        if shape == (3, 3):
+            (xmiddle, ymiddle) = (1, 1)
+        if shape == (3, 2):
+            if x0 == 0:
+                (xmiddle, ymiddle) = (0, 1)
+            else:
+                (xmiddle, ymiddle) = (1, 1)
+        if shape == (2, 3):
+            if y0 == 0:
+                (xmiddle, ymiddle) = (1, 0)
+            else:
+                (xmiddle, ymiddle) = (1, 1)
+        if shape == (2, 2):
+            if x0 == 0:
+                (xmiddle, ymiddle) = (0, 0)
+            else:
+                (xmiddle, ymiddle) = (1, 1)
+        return (xmiddle, ymiddle)
+
+#TODO change x0, y0 to xmiddle and ymiddle
+    def switch(self, xmiddle, ymiddle, xmove, ymove, indexes_surroundings, foods_surroundings, x0, y0):
         """Unoccupied cell in (x0, y0) switches places with actor in (xmove, ymove)"""
+        indexes_surroundings[ymove, xmove], indexes_surroundings[ymiddle, xmiddle] = indexes_surroundings[ymiddle, xmiddle], indexes_surroundings[ymove, xmove]
+        foods_surroundings[ymove, xmove], foods_surroundings[ymiddle, xmiddle] = foods_surroundings[ymiddle, xmiddle], foods_surroundings[ymove, xmove]
+
+        self.moved[y0, x0] = True
+
+    def switch_bad(self, x0, y0, xmove, ymove, indexes_surroundings, foods_surroundings):
         index = self.indexes[ymove, xmove].copy()
         food = self.foods[ymove, xmove].copy()
-        #actor moves
+
         self.indexes[y0, x0] = index
         self.foods[y0, x0] = food
-        #unoccupied cell moves
+
         self.indexes[ymove, xmove] = 0
         self.foods[ymove, xmove] = -1
+
+        self.moved[y0, x0] = True
+
+    def not_moved(self, x, y, moved_surroundings):
+        """Return arrays containing coordinates in moevd_surroundings that has not moved, 
+        out of y and x. """
+        xstill = []
+        ystill = []
+        for i in range(0, len(y)):
+            x0 = x[i]
+            y0 = y[i]
+            if not moved_surroundings[y0, x0]:
+                xstill.append(x0)
+                ystill.append(y0)
+        return np.array(ystill), np.array(xstill)
 
     def consume_food(self):
         """Every actor consumes food"""
@@ -171,9 +293,14 @@ class Grid:
         plt.ylabel("y")
         plt.legend(handles=handles)
         plt.show()
-        
-
-    def animate(self):
-        pass
-
-            
+    
+    def draw_start(self):
+        im = plt.imshow(self.indexes, cmap="tab10", vmin=0, vmax=len(self.actors), origin="lower")
+        #create legend
+        handles = [
+        Patch(color=im.cmap(im.norm(i)), label=name)
+        for i, name in enumerate(self.names)]
+        plt.xlabel("x")
+        plt.ylabel("y")
+        plt.legend(handles=handles)
+        return im
