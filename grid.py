@@ -27,7 +27,6 @@ class Grid:
         self.actors = actors #array containg actors of type Actor(), first actor is always 0, empty space
         self.nactor = nactor #array containing the number of each actor, first value is always the number of empty spaces
         self.nsteps = nsteps #number of timesteps
-        
 
         self.c = []
         for i in range(0, len(self.actors)):
@@ -69,7 +68,7 @@ class Grid:
         self.animation = FuncAnimation(fig=self.fig, 
                                        func=self.update, 
                                        interval = 100, 
-                                       frames = 200)
+                                       frames = 300)
         plt.show()
 
     def update(self, frame):
@@ -83,7 +82,7 @@ class Grid:
         """Make one step in time"""
         self.movement()
         self.consume_food()
-        self.check_alive()
+        self.check_rules()
         #self.check_rules()
         #store states
         self.time += 1
@@ -119,47 +118,62 @@ class Grid:
 
 ### CHECKING OF RULES ###
     def check_rules(self):
-        pass
+        self.birth_all()
+        self.hunt_all()
+        self.check_alive()
 
-    def check_alive(self):
+    def check_alive(self): #TODO: do this at the same time when consuming?
         """Check if actor in cell exists, and then if it is dead, meaning that its food is zero"""
         y, x = np.where(self.foods == 0)
         self.foods[y, x] = -1
         self.indexes[y, x] = 0
 
+    def birth_all(self):
+        pass
+
     def hunt_all(self):
-        #TODO: add randomness in selecting of indexes?
+        #TODO: add randomness in selecting of indexes?, what is wrong here?
         """All actors hunt, lower indexes hunt first"""
         for i in range(1, len(self.actors)):
             if len(self.actors[i].prey) > 0: #predator
-                y, x = np.where(self.indexes == i) #find predators
+                y_vecpred, x_vecpred = np.where(self.indexes == i) #find predators
                 predator = self.actors[i]
                 hunt = False
-                for j in range(0, len(y)):
-                    (xpred, ypred) = (x[j], y[j])
-                    surroundings = self.create_surroundings(xpred, ypred)
+                for j in range(0, len(y_vecpred)):
+                    (xpred, ypred) = (x_vecpred[j], y_vecpred[j])
+                    #create surroundings of predator
+                    indexes_surroundings = self.create_surroundings(xpred, ypred, self.indexes)
+                    foods_surroundings = self.create_surroundings(xpred, ypred, self.foods)
+                    #predators indeces in surroundings
+                    (xmiddle, ymiddle) = self.middle_index(indexes_surroundings, x0=xpred, y0=ypred)
                     for prey_index in predator.prey:
                         if hunt is False:
-                            y, x = np.where(surroundings == prey_index)
+                            y, x = np.where(indexes_surroundings == prey_index)
                             if len(y) > 0:
                                 hunt = True #not needed
-                                y_vecprey = y.copy()
-                                x_vecprey = x.copy()
                     if hunt:
-                        r = rng.randint(0, len(y_vecprey))
-                        (xprey, yprey) = (x_vecprey[r], y_vecprey[r])
-                        self.eat(xpred, ypred, xprey, yprey)
+                        r = rng.randint(0, len(y))
+                        (xprey, yprey) = (x[r], y[r])
+                        print((xprey, yprey))
+                        self.eat(xmiddle, ymiddle, xprey, yprey, indexes_surroundings, foods_surroundings)
 
-    def eat(self, xpred, ypred, xprey, yprey): 
-        """predator at (xpred, ypred) eats prey at (xprey, yprey)."""
-        index_prey = self.indexes[yprey, xprey]
-        food_prey = self.foods[yprey, xprey]
+#TODO:This gets prey to have index zero for some reason, and sometimes indexes_surroundings[yprey, xprey] is out of bounds
+#TODO: redo everything?
+    def eat(self, xpred, ypred, xprey, yprey, indexes_surroundings, foods_surroundings): 
+        """predator at (xpred, ypred) eats prey at (xprey, yprey). Coordinates are based in predator and preys positions
+        in surroundings, sliced view of foods and indexes. """
+        #save
+        index_prey = indexes_surroundings[yprey, xprey].copy()
+        food_prey = foods_surroundings[yprey, xprey].copy()
         prey = self.actors[index_prey]
-        #give food to predator
-        self.foods[ypred, xpred] = prey.value + food_prey * prey.value_coefficient
-        #remove prey
-        self.indexes[yprey, xprey] = 0
-        self.foods[yprey, xprey] = -1
+
+        #predator gains food
+        foods_surroundings[ypred, xpred] += prey.value + food_prey * prey.value_coefficient
+
+        #prey dies
+        indexes_surroundings[yprey, xprey] = 0
+        foods_surroundings[yprey, xprey] = -1
+
 
 ### PERFORM ACTIONS ###
     def movement(self):
@@ -243,18 +257,6 @@ class Grid:
         """Unoccupied cell in (x0, y0) switches places with actor in (xmove, ymove)"""
         indexes_surroundings[ymove, xmove], indexes_surroundings[ymiddle, xmiddle] = indexes_surroundings[ymiddle, xmiddle], indexes_surroundings[ymove, xmove]
         foods_surroundings[ymove, xmove], foods_surroundings[ymiddle, xmiddle] = foods_surroundings[ymiddle, xmiddle], foods_surroundings[ymove, xmove]
-
-        self.moved[y0, x0] = True
-
-    def switch_bad(self, x0, y0, xmove, ymove, indexes_surroundings, foods_surroundings):
-        index = self.indexes[ymove, xmove].copy()
-        food = self.foods[ymove, xmove].copy()
-
-        self.indexes[y0, x0] = index
-        self.foods[y0, x0] = food
-
-        self.indexes[ymove, xmove] = 0
-        self.foods[ymove, xmove] = -1
 
         self.moved[y0, x0] = True
 
